@@ -18,13 +18,13 @@
     // Paste your Firebase Web App config here to activate global real-time sync.
     // Leaving apiKey/databaseURL empty runs smoothly in instant LOCAL mode.
     const FIREBASE_CONFIG = {
-        apiKey: '',
-        authDomain: '',
-        databaseURL: '',
-        projectId: '',
-        storageBucket: '',
-        messagingSenderId: '',
-        appId: ''
+        apiKey: 'AIzaSyBv8H12fMk3uoa4n5MVBaf-uKNAX4DL0I0',
+        authDomain: 'squirrel26game.firebaseapp.com',
+        databaseURL: 'https://squirrel26game-default-rtdb.asia-southeast1.firebasedatabase.app',
+        projectId: 'squirrel26game',
+        storageBucket: 'squirrel26game.firebasestorage.app',
+        messagingSenderId: '1030163162140',
+        appId: '1:1030163162140:web:baa40133c47e51b5422bd9'
     };
 
     const FIREBASE_SDK_VERSION = '10.12.5';
