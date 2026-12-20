@@ -95,7 +95,7 @@ const IMPROVEMENT_TIPS = [
     "TIP: Watch for flying enemies at mid-height!",
     "TIP: Time your jumps early — don't wait!",
     "TIP: Acorns give +5 bonus — worth grabbing!",
-    "TIP: The gator flies — jump UNDER or OVER it!",
+    "TIP: Stomp frogs and bees from above for +50!",
     "TIP: How far can you run? Beat your high score!",
     "TIP: Shields protect you from one hit!",
     "TIP: Speed boosts help you outrun danger!"
@@ -1369,22 +1369,33 @@ function drawBackground(speedMultiplier) {
 
     // Layer 1
     if (assets.bgLayer1.complete && assets.bgLayer1.naturalWidth) {
-        ctx.drawImage(assets.bgLayer1, bgX1, 0, w, h);
-        ctx.drawImage(assets.bgLayer1, bgX1 + w, 0, w, h);
+        ctx.drawImage(assets.bgLayer1, bgX1, 0, w, GROUND_Y);
+        ctx.drawImage(assets.bgLayer1, bgX1 + w, 0, w, GROUND_Y);
     }
     // Layer 2
     if (assets.bgLayer2.complete && assets.bgLayer2.naturalWidth) {
-        ctx.drawImage(assets.bgLayer2, bgX2, 0, w, h);
-        ctx.drawImage(assets.bgLayer2, bgX2 + w, 0, w, h);
+        ctx.drawImage(assets.bgLayer2, bgX2, 0, w, GROUND_Y);
+        ctx.drawImage(assets.bgLayer2, bgX2 + w, 0, w, GROUND_Y);
     }
     // Layer 3
     if (assets.bgLayer3.complete && assets.bgLayer3.naturalWidth) {
-        ctx.drawImage(assets.bgLayer3, bgX3, 0, w, h);
-        ctx.drawImage(assets.bgLayer3, bgX3 + w, 0, w, h);
+        ctx.drawImage(assets.bgLayer3, bgX3, 0, w, GROUND_Y);
+        ctx.drawImage(assets.bgLayer3, bgX3 + w, 0, w, GROUND_Y);
     }
 }
 
 function drawGroundTiles() {
+    // Solid layered earth fill below GROUND_Y so trees never show through on Desktop or Mobile
+    ctx.fillStyle = '#5a3a1a';
+    ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
+    ctx.fillStyle = '#472c13';
+    ctx.fillRect(0, GROUND_Y + 26, canvas.width, Math.max(0, canvas.height - GROUND_Y - 26));
+    ctx.fillStyle = '#36200d';
+    ctx.fillRect(0, GROUND_Y + 64, canvas.width, Math.max(0, canvas.height - GROUND_Y - 64));
+    ctx.fillStyle = '#3d2610';
+    ctx.fillRect(0, GROUND_Y, canvas.width, 2);
+
+    if (!assets.tileset || !assets.tileset.complete || !assets.tileset.naturalWidth) return;
     ctx.imageSmoothingEnabled = false;
     const tileW = 16, tileH = 16;
     const upscaledSize = tileW * (DYNAMIC_SCALE / 3);
@@ -1992,10 +2003,12 @@ function update(now) {
         groundScrollX -= 12.0;
         if (groundScrollX <= -tileSize) groundScrollX += tileSize;
 
-        // Scene 3: Player runs in
-        if (elapsed >= 6.5 && elapsed < 11.5) {
-            const sceneT = (elapsed - 6.5) / 5.0;
+        // Scene 3: Player runs in (synced with drawIntro 9.0s – 14.5s)
+        if (elapsed >= 9.0 && elapsed < 12.0) {
+            const sceneT = (elapsed - 9.0) / 3.0;
             introPlayerX = -100 + (canvas.width * 0.25 + 100) * Math.min(1, sceneT);
+        } else if (elapsed < 9.0) {
+            introPlayerX = -100;
         }
 
         // Player idle anim during intro
@@ -2143,9 +2156,9 @@ function drawIntro() {
 
         // Camera shake on arrival
         let shakeX = 0;
-        const arrivalT = (elapsed - 4.5) / 2.5;
-        if (arrivalT > 0.8) {
-            const shakeMag = Math.max(0, (1 - arrivalT) * 8);
+        const arrivalT = (elapsed - 9.0) / 3.0;
+        if (arrivalT > 0.8 && arrivalT < 1.2) {
+            const shakeMag = Math.max(0, (1.2 - arrivalT) * 8);
             shakeX = Math.sin(elapsed * 30) * shakeMag;
         }
 
@@ -3146,7 +3159,9 @@ function drawHome() {
         const clearsCenterUI = w >= 1100 && cardX >= hintBoxX + hintBoxW + 12;
 
         if (clearsCenterUI && GROUND_Y > cardH + 92) {
-            const cardY = Math.max(76, Math.min(GROUND_Y - cardH - 16, h * 0.40));
+            const minCardY = boxY + boxH + 14;
+            const maxCardY = GROUND_Y - cardH - 16;
+            const cardY = Math.max(76, Math.min(maxCardY, Math.max(h * 0.42, minCardY)));
             miniBoardRect = { x: cardX, y: cardY, w: cardW, h: cardH };
             drawMiniLeaderboardCard(cardX, cardY, cardW, cardH, t);
         } else {
@@ -3198,7 +3213,7 @@ function drawHome() {
     ctx.textAlign = 'left';
     const tickerStatus = window.LeaderboardService ? window.LeaderboardService.getMyStatus('all') : null;
     const rankSegment = tickerStatus && tickerStatus.rank ? `  ·  RANK: #${tickerStatus.rank}` : '';
-    const tickerText = `BEST: ${highScore.toString().padStart(6, '0')}${rankSegment}     ★     Squirrel Game  ·  Presented by Naveen Kumar     ★     `;
+    const tickerText = `BEST: ${highScore.toString().padStart(6, '0')}${rankSegment}     ★     Squirrel Game     ★     `;
     const tickerW = ctx.measureText(tickerText).width;
     const tickerOffset = (t * 60) % (tickerW + w);
     ctx.fillText(tickerText, w - tickerOffset, tickerY + h * 0.035);
