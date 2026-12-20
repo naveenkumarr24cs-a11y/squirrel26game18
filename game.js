@@ -1365,7 +1365,7 @@ function drawBackground(speedMultiplier) {
     } else {
         ctx.fillStyle = '#87CEEB';
     }
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, w, GROUND_Y);
 
     // Layer 1
     if (assets.bgLayer1.complete && assets.bgLayer1.naturalWidth) {
@@ -2125,6 +2125,7 @@ function drawIntro() {
         ctx.globalAlpha = Math.min(1, sceneAlpha);
 
         drawBackground(4);
+        drawGroundTiles();
 
         // Vignette
         drawVignette();
@@ -2135,7 +2136,7 @@ function drawIntro() {
         ctx.textAlign = 'center';
         ctx.shadowBlur = 4;
         ctx.shadowColor = '#000';
-        ctx.fillText('The forest awakens...', w / 2, h * 0.78);
+        ctx.fillText('The forest awakens...', w / 2, h * 0.76);
         ctx.shadowBlur = 0;
 
         ctx.globalAlpha = 1;
