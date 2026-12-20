@@ -56,6 +56,17 @@ let selectedHat = localStorage.getItem('squirrelgame_selected_hat') || 'none';
 let shopOpen = false;
 let shopBtn = { x: 0, y: 0, w: 0, h: 0 };
 let shopCloseBtn = { x: 0, y: 0, w: 0, h: 0 };
+// Real-Time Leaderboard UI State
+let leaderboardOpen = false;
+let leaderboardTab = 'all'; // 'all' | 'today'
+let leaderboardBtn = { x: 0, y: 0, w: 0, h: 0 };
+let leaderboardCloseBtn = { x: 0, y: 0, w: 0, h: 0 };
+let leaderboardTabAllBtn = { x: 0, y: 0, w: 0, h: 0 };
+let leaderboardTabTodayBtn = { x: 0, y: 0, w: 0, h: 0 };
+let leaderboardEditNameBtn = { x: 0, y: 0, w: 0, h: 0 };
+let miniBoardRect = null;
+let nameModalOpen = false;
+let lastRunRankInfo = null;
 let isPaused = false;
 let pauseBtn = { x: 0, y: 0, w: 0, h: 0 };
 const HATS_LIST = [
@@ -107,17 +118,17 @@ const assets = {
     acorn: new Image()
 };
 
-assets.bgLayer1.src = 'Assets/background/layer-1.png';
-assets.bgLayer2.src = 'Assets/background/layer-2.png';
-assets.bgLayer3.src = 'Assets/background/layer-3.png';
+assets.bgLayer1.src = 'assets/background/layer-1.png';
+assets.bgLayer2.src = 'assets/background/layer-2.png';
+assets.bgLayer3.src = 'assets/background/layer-3.png';
 assets.bgLayer4 = undefined; // compatibility fallback if referenced
-assets.tileset.src = 'Assets/tileset.png';
-assets.props.src = 'Assets/props.png';
-assets.player.src = 'Assets/player.png';
-assets.frog.src = 'Assets/enemies/frog.png';
-assets.opossum.src = 'Assets/enemies/opossum.png';
-assets.bee.src = 'Assets/enemies/bee.png';
-assets.acorn.src = 'Assets/acorn.png';
+assets.tileset.src = 'assets/tileset.png';
+assets.props.src = 'assets/props.png';
+assets.player.src = 'assets/player.png';
+assets.frog.src = 'assets/enemies/frog.png';
+assets.opossum.src = 'assets/enemies/opossum.png';
+assets.bee.src = 'assets/enemies/bee.png';
+assets.acorn.src = 'assets/acorn.png';
 
 let assetsLoaded = 0;
 const totalAssets = Object.values(assets).filter(img => img instanceof Image).length;
@@ -1268,8 +1279,14 @@ function resetGame() {
     lives = maxLives;
     livesLostFlashTimer = 0;
 
-    // Reset Upgrades States
+    // Reset Upgrades & Modal States
     shopOpen = false;
+    leaderboardOpen = false;
+    nameModalOpen = false;
+    lastRunRankInfo = null;
+    gameOverRestartBtn = null;
+    gameOverHomeBtn = null;
+    gameOverRankBtn = null;
     isPaused = false;
     comboCount = 0;
     comboMultiplier = 1;
@@ -1748,6 +1765,13 @@ function update(now) {
                     highScore = score;
                     localStorage.setItem('squirrelgame_hi', highScore.toString());
                     newHighScore = true;
+                }
+                if (!gameOverSaved && window.LeaderboardService) {
+                    gameOverSaved = true;
+                    lastRunRankInfo = null;
+                    window.LeaderboardService.submitScore(score, selectedHat).then((info) => {
+                        lastRunRankInfo = info;
+                    }).catch(() => {});
                 }
             }
         }
@@ -2372,12 +2396,532 @@ function drawShopModal() {
     ctx.fillText('CLOSE', shopCloseBtn.x + shopCloseBtn.w / 2, shopCloseBtn.y + shopCloseBtn.h / 2);
 }
 
+// ═══════════════════════════════════════════════════
+// LEADERBOARD UI HELPERS & MODAL
+// ═══════════════════════════════════════════════════
+function formatLbScore(val) {
+    const n = Math.max(0, Math.floor(Number(val) || 0));
+    const padded = n.toString().padStart(6, '0');
+    return `${padded.slice(0, 3)},${padded.slice(3)}`;
+}
+
+function fitTextToWidth(text, maxWidth) {
+    const str = String(text || '');
+    if (ctx.measureText(str).width <= maxWidth) return str;
+    let out = str;
+    while (out.length > 1 && ctx.measureText(out + '..').width > maxWidth) {
+        out = out.slice(0, -1);
+    }
+    return out + '..';
+}
+
+function drawTrophyIcon(cx, cy, size) {
+    const s = size / 16;
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Cup
+    ctx.fillStyle = '#ffd700';
+    ctx.fillRect(-5 * s, -6 * s, 10 * s, 6 * s);
+    ctx.fillRect(-4 * s, 0, 8 * s, 2 * s);
+    // Handles
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = Math.max(1.2, 1.5 * s);
+    ctx.strokeRect(-7 * s, -5 * s, 2 * s, 4 * s);
+    ctx.strokeRect(5 * s, -5 * s, 2 * s, 4 * s);
+    // Stem & base
+    ctx.fillStyle = '#f0a500';
+    ctx.fillRect(-1.5 * s, 2 * s, 3 * s, 3 * s);
+    ctx.fillRect(-4 * s, 5 * s, 8 * s, 2 * s);
+    // Shine
+    ctx.fillStyle = '#fff5b0';
+    ctx.fillRect(-3 * s, -5 * s, 1.5 * s, 4 * s);
+    ctx.restore();
+}
+
+function drawMedalIcon(cx, cy, rank, size) {
+    const s = size / 16;
+    const palette = rank === 1
+        ? { main: '#ffd700', edge: '#b8860b', ribbon: '#ff4060' }
+        : rank === 2
+        ? { main: '#d8dee9', edge: '#6f7c8c', ribbon: '#3399ff' }
+        : { main: '#cd7f32', edge: '#7a4618', ribbon: '#7ec850' };
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Ribbon
+    ctx.fillStyle = palette.ribbon;
+    ctx.fillRect(-3 * s, -7 * s, 2.2 * s, 5 * s);
+    ctx.fillRect(0.8 * s, -7 * s, 2.2 * s, 5 * s);
+    // Coin
+    ctx.fillStyle = palette.main;
+    ctx.beginPath();
+    ctx.arc(0, 1.5 * s, 5 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = palette.edge;
+    ctx.lineWidth = Math.max(1, 1.2 * s);
+    ctx.stroke();
+    ctx.restore();
+}
+
+function drawMiniHatIcon(cx, cy, hatId, scaleMult) {
+    if (!hatId || hatId === 'none') return;
+    ctx.save();
+    const prevHat = selectedHat;
+    try {
+        selectedHat = hatId;
+        drawHat(ctx, cx, cy, 'idle', 0, scaleMult || 0.72, true);
+    } finally {
+        selectedHat = prevHat;
+    }
+    ctx.restore();
+}
+
+function drawLiveBadge(x, y, h, t) {
+    const lbMode = window.LeaderboardService ? window.LeaderboardService.getMode() : 'local';
+    const isLive = lbMode === 'live';
+    const isSync = lbMode === 'connecting';
+    const label = isLive ? 'LIVE' : isSync ? 'SYNC' : 'LOCAL';
+    const dotColor = isLive ? '#55ff77' : isSync ? '#ffcc00' : '#f0a500';
+    const bg = isLive ? 'rgba(20, 70, 30, 0.9)' : 'rgba(65, 42, 16, 0.9)';
+    const border = isLive ? '#55ff77' : '#f0a500';
+
+    ctx.save();
+    const fontSz = Math.max(6, Math.min(8, Math.round(h * 0.42)));
+    ctx.font = `${fontSz}px "Press Start 2P"`;
+    const w = Math.ceil(ctx.measureText(label).width + 20);
+    const rx = x - w;
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(rx, y, w, h);
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx, y, w, h);
+
+    // Subtle pulsing indicator dot
+    const pulse = isLive ? (0.65 + 0.35 * Math.sin(t * 5)) : 0.9;
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = dotColor;
+    ctx.beginPath();
+    ctx.arc(rx + 8, y + h / 2, Math.max(2.5, h * 0.17), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = dotColor;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, rx + 14, y + h / 2 + 0.5);
+    ctx.restore();
+}
+
+function drawPixelCorners(x, y, w, h, color, len) {
+    const l = len || 8;
+    ctx.fillStyle = color;
+    ctx.fillRect(x - 2, y - 2, l, 4);
+    ctx.fillRect(x - 2, y - 2, 4, l);
+    ctx.fillRect(x + w - l + 2, y - 2, l, 4);
+    ctx.fillRect(x + w - 2, y - 2, 4, l);
+    ctx.fillRect(x - 2, y + h - 2, l, 4);
+    ctx.fillRect(x - 2, y + h - l + 2, 4, l);
+    ctx.fillRect(x + w - l + 2, y + h - 2, l, 4);
+    ctx.fillRect(x + w - 2, y + h - l + 2, 4, l);
+}
+
+function drawMiniLeaderboardCard(x, y, cardW, cardH, t) {
+    const entries = window.LeaderboardService ? window.LeaderboardService.getEntries('all').slice(0, 5) : [];
+    const hover = isPointInRect(gameOverMouseX, gameOverMouseY, x, y, cardW, cardH);
+
+    ctx.save();
+    // Panel backdrop
+    ctx.fillStyle = 'rgba(44, 30, 19, 0.94)';
+    ctx.shadowBlur = hover ? 16 : 8;
+    ctx.shadowColor = hover ? 'rgba(102, 252, 241, 0.45)' : 'rgba(0, 0, 0, 0.65)';
+    ctx.fillRect(x, y, cardW, cardH);
+    ctx.shadowBlur = 0;
+
+    // Outer amber border & corner brackets
+    ctx.strokeStyle = hover ? '#66fcf1' : '#f0a500';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x, y, cardW, cardH);
+    drawPixelCorners(x, y, cardW, cardH, '#ffd700', 7);
+
+    // Header bar
+    const headerH = 30;
+    ctx.fillStyle = 'rgba(26, 18, 11, 0.85)';
+    ctx.fillRect(x + 2, y + 2, cardW - 4, headerH);
+    ctx.font = `10px "Press Start 2P"`;
+    ctx.fillStyle = '#f0a500';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TOP 5', x + 10, y + headerH / 2 + 1);
+    drawLiveBadge(x + cardW - 8, y + 7, 18, t);
+
+    // Divider
+    ctx.fillStyle = '#f0a500';
+    ctx.fillRect(x + 8, y + headerH + 2, cardW - 16, 1);
+
+    // Rows
+    const footerH = 24;
+    const listTop = y + headerH + 8;
+    const gap = 4;
+    const rowH = Math.floor((cardH - headerH - footerH - 12 - gap * 4) / 5);
+
+    if (entries.length === 0) {
+        ctx.font = `7px "Press Start 2P"`;
+        ctx.fillStyle = '#f5e6c8';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('PLAY TO SET #1!', x + cardW / 2, listTop + (cardH - headerH - footerH - 16) / 2);
+    } else {
+        for (let i = 0; i < Math.min(5, entries.length); i++) {
+            const entry = entries[i];
+            const ry = listTop + i * (rowH + gap);
+            const recent = window.LeaderboardService && window.LeaderboardService.isRecentUpdate(entry.uid);
+            const pulseAlpha = recent ? (0.45 + 0.45 * Math.sin(t * 14)) : 0;
+
+            ctx.fillStyle = entry.isMe ? 'rgba(24, 62, 68, 0.92)' : '#4e3621';
+            ctx.fillRect(x + 8, ry, cardW - 16, rowH);
+
+            if (entry.isMe) {
+                ctx.strokeStyle = '#66fcf1';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(x + 8, ry, cardW - 16, rowH);
+            } else if (recent) {
+                ctx.strokeStyle = `rgba(255, 215, 0, ${pulseAlpha})`;
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(x + 8, ry, cardW - 16, rowH);
+            }
+
+            // Rank number
+            ctx.font = `8px "Press Start 2P"`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = i === 0 ? '#ffd700' : i === 1 ? '#d8dee9' : i === 2 ? '#cd7f32' : '#f5e6c8';
+            ctx.fillText(`${entry.rank}`, x + 14, ry + rowH / 2 + 0.5);
+
+            // Tiny hat icon if equipped
+            let nameX = x + 32;
+            if (entry.hat && entry.hat !== 'none') {
+                drawMiniHatIcon(x + 40, ry + rowH / 2, entry.hat, 1.35);
+                nameX = x + 55;
+            }
+
+            // Score on right
+            const scoreStr = formatLbScore(entry.score);
+            ctx.font = `7px "Press Start 2P"`;
+            ctx.textAlign = 'right';
+            ctx.fillStyle = entry.isMe ? '#66fcf1' : '#f5e6c8';
+            ctx.fillText(scoreStr, x + cardW - 14, ry + rowH / 2 + 0.5);
+            const scoreW = ctx.measureText(scoreStr).width;
+
+            // Name on left (safe truncation)
+            const rawLabel = entry.isMe ? `YOU(${entry.name})` : entry.name;
+            const maxNameW = Math.max(40, (x + cardW - 14 - scoreW - 8) - nameX);
+            ctx.textAlign = 'left';
+            ctx.fillStyle = entry.isMe ? '#66fcf1' : '#fff';
+            ctx.fillText(fitTextToWidth(rawLabel, maxNameW), nameX, ry + rowH / 2 + 0.5);
+        }
+    }
+
+    // Footer CTA
+    ctx.font = `7px "Press Start 2P"`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = hover ? '#66fcf1' : '#f0a500';
+    ctx.fillText('[ TAP TO VIEW ALL ]', x + cardW / 2, y + cardH - footerH / 2);
+
+    ctx.restore();
+}
+
+function drawLeaderboardModal() {
+    const w = canvas.width, h = canvas.height;
+    const t = homeTime || performance.now() / 1000;
+    const isMob = w < 768 || h < 600;
+
+    // Dim overlay
+    ctx.fillStyle = 'rgba(10, 10, 20, 0.86)';
+    ctx.fillRect(0, 0, w, h);
+
+    const boxW = isMob ? Math.min(w * 0.94, 460) : Math.min(w * 0.84, 540);
+    const boxH = isMob ? Math.min(h * 0.92, 560) : Math.min(h * 0.88, 520);
+    const boxX = (w - boxW) / 2;
+    const boxY = (h - boxH) / 2;
+
+    // Main wood container
+    ctx.save();
+    ctx.fillStyle = '#2c1e13';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.strokeStyle = '#f0a500';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+    drawPixelCorners(boxX, boxY, boxW, boxH, '#ffd700', 10);
+
+    const padX = isMob ? 12 : 20;
+    const innerW = boxW - padX * 2;
+
+    // Header: Trophy + LEADERBOARD + LIVE badge
+    const headerTop = boxY + (isMob ? 14 : 18);
+    const titleSz = clampFont(isMob ? 10 : 14, isMob ? 3.2 : 2.2, 18);
+    drawTrophyIcon(boxX + padX + (isMob ? 10 : 14), headerTop + 10, isMob ? 18 : 22);
+
+    ctx.font = `${titleSz}px "Press Start 2P"`;
+    ctx.fillStyle = '#f0a500';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LEADERBOARD', boxX + padX + (isMob ? 26 : 34), headerTop + 11);
+
+    drawLiveBadge(boxX + boxW - padX, headerTop + 1, isMob ? 18 : 20, t);
+
+    // Player name chip + [EDIT]
+    const playerName = window.LeaderboardService ? window.LeaderboardService.getPlayerName() : 'SQUIRREL';
+    const nameRowY = headerTop + (isMob ? 32 : 36);
+    const nameFontSz = clampFont(6, isMob ? 1.8 : 1.0, 8);
+    ctx.font = `${nameFontSz}px "Press Start 2P"`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const prefixText = `PLAYING AS: `;
+    ctx.fillStyle = '#f5e6c8';
+    ctx.fillText(prefixText, boxX + padX, nameRowY);
+    const prefixW = ctx.measureText(prefixText).width;
+    ctx.fillStyle = '#66fcf1';
+    const dispName = fitTextToWidth(playerName, innerW - prefixW - 64);
+    ctx.fillText(dispName, boxX + padX + prefixW, nameRowY);
+    const dispNameW = ctx.measureText(dispName).width;
+
+    // [EDIT] button hitbox
+    const editLabel = '[EDIT]';
+    const editW = Math.ceil(ctx.measureText(editLabel).width + 10);
+    const editH = isMob ? 22 : 20;
+    const editX = Math.min(boxX + boxW - padX - editW, boxX + padX + prefixW + dispNameW + 8);
+    const editY = nameRowY - editH / 2;
+    leaderboardEditNameBtn = { x: editX, y: editY, w: editW, h: editH };
+
+    const editHover = isPointInRect(gameOverMouseX, gameOverMouseY, editX, editY, editW, editH);
+    ctx.fillStyle = editHover ? '#f0a500' : 'rgba(26, 18, 11, 0.9)';
+    ctx.fillRect(editX, editY, editW, editH);
+    ctx.strokeStyle = editHover ? '#fff' : 'rgba(240, 165, 0, 0.65)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(editX, editY, editW, editH);
+    ctx.fillStyle = editHover ? '#1a120b' : '#ffd700';
+    ctx.textAlign = 'center';
+    ctx.fillText(editLabel, editX + editW / 2, nameRowY + 0.5);
+
+    // Tabs: ALL-TIME | TODAY
+    const tabY = nameRowY + (isMob ? 18 : 20);
+    const tabH = isMob ? 28 : 32;
+    const tabGap = 6;
+    const tabW = (innerW - tabGap) / 2;
+
+    leaderboardTabAllBtn = { x: boxX + padX, y: tabY, w: tabW, h: tabH };
+    leaderboardTabTodayBtn = { x: boxX + padX + tabW + tabGap, y: tabY, w: tabW, h: tabH };
+
+    const tabs = [
+        { key: 'all', label: 'ALL-TIME', rect: leaderboardTabAllBtn },
+        { key: 'today', label: 'TODAY', rect: leaderboardTabTodayBtn }
+    ];
+    for (const tab of tabs) {
+        const active = leaderboardTab === tab.key;
+        const thover = isPointInRect(gameOverMouseX, gameOverMouseY, tab.rect.x, tab.rect.y, tab.rect.w, tab.rect.h);
+        ctx.fillStyle = active ? '#f0a500' : thover ? '#5d4128' : '#4e3621';
+        ctx.fillRect(tab.rect.x, tab.rect.y, tab.rect.w, tab.rect.h);
+        ctx.strokeStyle = active ? '#ffd700' : '#1a120b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(tab.rect.x, tab.rect.y, tab.rect.w, tab.rect.h);
+
+        ctx.font = `${clampFont(7, isMob ? 2.1 : 1.1, 10)}px "Press Start 2P"`;
+        ctx.fillStyle = active ? '#1a120b' : '#f5e6c8';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tab.label, tab.rect.x + tab.rect.w / 2, tab.rect.y + tab.rect.h / 2 + 0.5);
+    }
+
+    // Reserve footer heights for "Your Best" strip + CLOSE button
+    const closeBtnW = isMob ? innerW * 0.92 : 150;
+    const closeBtnH = isMob ? Math.min(40, Math.round(boxH * 0.085)) : 36;
+    const closeBtnY = boxY + boxH - closeBtnH - (isMob ? 12 : 15);
+    leaderboardCloseBtn = { x: w / 2 - closeBtnW / 2, y: closeBtnY, w: closeBtnW, h: closeBtnH };
+
+    const stripH = isMob ? 30 : 34;
+    const stripY = closeBtnY - stripH - (isMob ? 10 : 12);
+
+    // Ranked rows area
+    const listTop = tabY + tabH + 10;
+    const listH = Math.max(80, stripY - listTop - 10);
+    const rowGap = isMob ? 5 : 6;
+    const minRowH = isMob ? 32 : 34;
+    const maxVisible = Math.max(3, Math.min(isMob ? 6 : 7, Math.floor((listH + rowGap) / (minRowH + rowGap))));
+    const rowH = Math.min(46, Math.floor((listH - (maxVisible - 1) * rowGap) / maxVisible));
+
+    const entries = window.LeaderboardService ? window.LeaderboardService.getEntries(leaderboardTab) : [];
+    const myStatus = window.LeaderboardService
+        ? window.LeaderboardService.getMyStatus(leaderboardTab)
+        : { rank: null, score: 0, total: 0, nextGap: 0, name: playerName };
+
+    if (entries.length === 0) {
+        ctx.fillStyle = 'rgba(26, 18, 11, 0.75)';
+        ctx.fillRect(boxX + padX, listTop, innerW, listH);
+        ctx.strokeStyle = 'rgba(240, 165, 0, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(boxX + padX, listTop, innerW, listH);
+
+        ctx.font = `${clampFont(8, isMob ? 2.4 : 1.2, 11)}px "Press Start 2P"`;
+        ctx.fillStyle = '#f0a500';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('NO SCORES YET', w / 2, listTop + listH * 0.42);
+        ctx.font = `${clampFont(6, isMob ? 1.8 : 0.9, 8)}px "Press Start 2P"`;
+        ctx.fillStyle = '#f5e6c8';
+        ctx.fillText('Play a run to claim #1!', w / 2, listTop + listH * 0.58);
+    } else {
+        const displayRows = entries.slice(0, maxVisible);
+        for (let i = 0; i < displayRows.length; i++) {
+            const entry = displayRows[i];
+            const ry = listTop + i * (rowH + rowGap);
+            const recent = window.LeaderboardService && window.LeaderboardService.isRecentUpdate(entry.uid);
+            const pulseAlpha = recent ? (0.4 + 0.5 * Math.sin(t * 14)) : 0;
+
+            // Row fill & rank tint
+            if (entry.isMe) {
+                ctx.fillStyle = 'rgba(22, 68, 74, 0.94)';
+            } else if (entry.rank === 1) {
+                ctx.fillStyle = '#5a4320';
+            } else if (entry.rank === 2) {
+                ctx.fillStyle = '#474c54';
+            } else if (entry.rank === 3) {
+                ctx.fillStyle = '#523823';
+            } else {
+                ctx.fillStyle = '#4e3621';
+            }
+            ctx.fillRect(boxX + padX, ry, innerW, rowH);
+
+            // Row border
+            if (entry.isMe) {
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = 'rgba(102, 252, 241, 0.6)';
+                ctx.strokeStyle = '#66fcf1';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(boxX + padX, ry, innerW, rowH);
+                ctx.shadowBlur = 0;
+            } else if (recent) {
+                ctx.strokeStyle = `rgba(255, 215, 0, ${pulseAlpha})`;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(boxX + padX, ry, innerW, rowH);
+            } else {
+                ctx.strokeStyle = entry.rank === 1 ? '#ffd700' : entry.rank === 2 ? '#c0c8d0' : entry.rank === 3 ? '#cd7f32' : '#2c1e13';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(boxX + padX, ry, innerW, rowH);
+            }
+
+            const midY = ry + rowH / 2 + 0.5;
+            const rowFont = clampFont(isMob ? 7 : 8, isMob ? 2.1 : 1.1, 10);
+
+            // Medal icon for top 3
+            if (entry.rank <= 3) {
+                drawMedalIcon(boxX + padX + (isMob ? 15 : 18), midY - 0.5, entry.rank, isMob ? 16 : 18);
+            }
+
+            // Rank label
+            ctx.font = `${rowFont}px "Press Start 2P"`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = entry.isMe ? '#66fcf1' : entry.rank === 1 ? '#ffd700' : entry.rank === 2 ? '#d8dee9' : entry.rank === 3 ? '#cd7f32' : '#f5e6c8';
+            const rankX = boxX + padX + (isMob ? 28 : 34);
+            ctx.fillText(`#${entry.rank}`, rankX, midY);
+
+            // Player equipped hat icon
+            let nameX = rankX + (isMob ? 30 : 38);
+            if (entry.hat && entry.hat !== 'none') {
+                drawMiniHatIcon(nameX + (isMob ? 8 : 10), midY, entry.hat, isMob ? 1.5 : 1.75);
+                nameX += isMob ? 24 : 30;
+            }
+
+            // Score right-aligned
+            const scoreText = formatLbScore(entry.score);
+            ctx.textAlign = 'right';
+            ctx.fillStyle = entry.isMe ? '#66fcf1' : '#f5e6c8';
+            ctx.fillText(scoreText, boxX + padX + innerW - 10, midY);
+            const scoreW = ctx.measureText(scoreText).width;
+
+            // Name left-aligned with safe truncation
+            const displayName = entry.isMe ? `${entry.name} [YOU]` : entry.name;
+            const maxNameW = Math.max(48, (boxX + padX + innerW - 10 - scoreW - 10) - nameX);
+            ctx.textAlign = 'left';
+            ctx.fillStyle = entry.isMe ? '#66fcf1' : '#ffffff';
+            ctx.fillText(fitTextToWidth(displayName, maxNameW), nameX, midY);
+        }
+    }
+
+    // Pinned "Your Best" summary strip
+    ctx.fillStyle = '#1a120b';
+    ctx.fillRect(boxX + padX, stripY, innerW, stripH);
+    ctx.strokeStyle = 'rgba(240, 165, 0, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(boxX + padX, stripY, innerW, stripH);
+
+    let stripText = 'PLAY A RUN TO GET RANKED!';
+    if (myStatus.rank) {
+        if (isMob) {
+            stripText = `YOUR RANK: #${myStatus.rank} - ${formatLbScore(myStatus.score)}`;
+        } else if (myStatus.rank === 1) {
+            stripText = `YOUR BEST: #1  |  ${formatLbScore(myStatus.score)} PTS  |  CHAMPION!`;
+        } else {
+            stripText = `YOUR BEST: #${myStatus.rank}  |  ${formatLbScore(myStatus.score)} PTS  |  +${myStatus.nextGap} TO #${myStatus.rank - 1}`;
+        }
+    }
+    ctx.font = `${clampFont(6, isMob ? 1.85 : 0.95, 8.5)}px "Press Start 2P"`;
+    ctx.fillStyle = myStatus.rank === 1 ? '#ffd700' : '#f0a500';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fitTextToWidth(stripText, innerW - 16), w / 2, stripY + stripH / 2 + 0.5);
+
+    // Close button
+    const cHover = isPointInRect(gameOverMouseX, gameOverMouseY, leaderboardCloseBtn.x, leaderboardCloseBtn.y, leaderboardCloseBtn.w, leaderboardCloseBtn.h);
+    ctx.fillStyle = cHover ? '#ff607d' : '#ff4060';
+    ctx.fillRect(leaderboardCloseBtn.x, leaderboardCloseBtn.y, leaderboardCloseBtn.w, leaderboardCloseBtn.h);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(leaderboardCloseBtn.x, leaderboardCloseBtn.y, leaderboardCloseBtn.w, leaderboardCloseBtn.h);
+
+    ctx.fillStyle = '#fff';
+    ctx.font = `${clampFont(8, isMob ? 2.4 : 1.1, 11)}px "Press Start 2P"`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CLOSE', leaderboardCloseBtn.x + leaderboardCloseBtn.w / 2, leaderboardCloseBtn.y + leaderboardCloseBtn.h / 2 + 0.5);
+
+    ctx.restore();
+}
+
 function drawHome() {
     const w = canvas.width, h = canvas.height;
     const t = homeTime;
 
     // Layer 1: Background
     drawBackground(0.3);
+
+    // Draw RANKS (Leaderboard) Button in top left corner
+    const rankW = 108;
+    const rankH = 34;
+    leaderboardBtn = {
+        x: 20,
+        y: 20,
+        w: rankW,
+        h: rankH
+    };
+    const rBtnHover = isPointInRect(gameOverMouseX, gameOverMouseY, leaderboardBtn.x, leaderboardBtn.y, leaderboardBtn.w, leaderboardBtn.h);
+
+    ctx.save();
+    ctx.fillStyle = rBtnHover ? '#4e3621' : '#2c1e13';
+    ctx.fillRect(leaderboardBtn.x, leaderboardBtn.y, leaderboardBtn.w, leaderboardBtn.h);
+    ctx.strokeStyle = rBtnHover ? '#66fcf1' : '#f0a500';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(leaderboardBtn.x, leaderboardBtn.y, leaderboardBtn.w, leaderboardBtn.h);
+
+    drawTrophyIcon(leaderboardBtn.x + 17, leaderboardBtn.y + rankH / 2, 16);
+    ctx.fillStyle = '#ffd700';
+    ctx.font = `${clampFont(7, 0.9, 9)}px "Press Start 2P"`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('RANKS', leaderboardBtn.x + 31, leaderboardBtn.y + rankH / 2 + 0.5);
+    ctx.restore();
 
     // Draw HATS SHOP Button in top right corner
     const shopW = 100;
@@ -2593,6 +3137,57 @@ function drawHome() {
     ctx.fillStyle = '#99ddb8';
     ctx.fillText('Double jump supported!', w / 2, hintBoxY + hintBoxH * 0.75);
 
+    // Layer 5.5: Live Mini-Leaderboard (Desktop floating card / Mobile compact pill)
+    miniBoardRect = null;
+    if (!shopOpen && !leaderboardOpen) {
+        const cardW = Math.min(265, Math.max(220, Math.round(w * 0.21)));
+        const cardH = 228;
+        const cardX = w - cardW - 20;
+        const clearsCenterUI = w >= 1100 && cardX >= hintBoxX + hintBoxW + 12;
+
+        if (clearsCenterUI && GROUND_Y > cardH + 92) {
+            const cardY = Math.max(76, Math.min(GROUND_Y - cardH - 16, h * 0.40));
+            miniBoardRect = { x: cardX, y: cardY, w: cardW, h: cardH };
+            drawMiniLeaderboardCard(cardX, cardY, cardW, cardH, t);
+        } else {
+            const pillW = Math.min(w * 0.88, 350);
+            const pillH = 34;
+            const pillX = (w - pillW) / 2;
+            const pillY = hintBoxY + hintBoxH + 12;
+            if (pillY + pillH < GROUND_Y - 12) {
+                miniBoardRect = { x: pillX, y: pillY, w: pillW, h: pillH };
+                const st = window.LeaderboardService
+                    ? window.LeaderboardService.getMyStatus('all')
+                    : { rank: null, score: 0 };
+                const lbMode = window.LeaderboardService ? window.LeaderboardService.getMode() : 'local';
+                const pHover = isPointInRect(gameOverMouseX, gameOverMouseY, pillX, pillY, pillW, pillH);
+
+                ctx.save();
+                ctx.fillStyle = pHover ? '#4e3621' : 'rgba(44, 30, 19, 0.92)';
+                ctx.fillRect(pillX, pillY, pillW, pillH);
+                ctx.strokeStyle = pHover ? '#66fcf1' : '#f0a500';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+                const dotColor = lbMode === 'live' ? '#55ff77' : '#f0a500';
+                ctx.fillStyle = dotColor;
+                ctx.beginPath();
+                ctx.arc(pillX + 14, pillY + pillH / 2, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                const pillText = st.rank
+                    ? `#${st.rank} YOU · ${formatLbScore(st.score)}  [TOP 10]`
+                    : 'LIVE LEADERBOARD  [TOP 10]';
+                ctx.font = `${clampFont(6, isMobileLayout ? 1.9 : 0.95, 9)}px "Press Start 2P"`;
+                ctx.fillStyle = st.rank ? '#66fcf1' : '#ffd700';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(fitTextToWidth(pillText, pillW - 34), pillX + pillW / 2 + 6, pillY + pillH / 2 + 0.5);
+                ctx.restore();
+            }
+        }
+    }
+
     // Layer 6: Score ticker at bottom
     const tickerY = h * 0.90;
     ctx.fillStyle = 'rgba(0,0,0,0.7)';
@@ -2601,7 +3196,9 @@ function drawHome() {
     ctx.font = `${tickerSize}px "Press Start 2P"`;
     ctx.fillStyle = '#f0a500';
     ctx.textAlign = 'left';
-    const tickerText = `BEST: ${highScore.toString().padStart(6, '0')}     ★     Squirrel Game  ·  Presented by Naveen Kumar     ★     `;
+    const tickerStatus = window.LeaderboardService ? window.LeaderboardService.getMyStatus('all') : null;
+    const rankSegment = tickerStatus && tickerStatus.rank ? `  ·  RANK: #${tickerStatus.rank}` : '';
+    const tickerText = `BEST: ${highScore.toString().padStart(6, '0')}${rankSegment}     ★     Squirrel Game  ·  Presented by Naveen Kumar     ★     `;
     const tickerW = ctx.measureText(tickerText).width;
     const tickerOffset = (t * 60) % (tickerW + w);
     ctx.fillText(tickerText, w - tickerOffset, tickerY + h * 0.035);
@@ -2615,6 +3212,8 @@ function drawHome() {
 
     if (shopOpen) {
         drawShopModal();
+    } else if (leaderboardOpen) {
+        drawLeaderboardModal();
     }
 
     // Fade-to-black transition with "The adventure begins!" text
@@ -2853,10 +3452,10 @@ function drawGameOver() {
 
     // "GAME OVER" text drops from top with bounce
     const dropT = Math.min(1, elapsed / 0.5);
-    const titleTargetY = h * 0.25;
+    const titleTargetY = h * 0.19;
     gameOverTitleY = -h * 0.15 + (titleTargetY + h * 0.15) * bounceEase(dropT);
 
-    const goFontSize = clampFont(24, 4, 48);
+    const goFontSize = clampFont(22, 4, 48);
     ctx.font = `${goFontSize}px "Press Start 2P"`;
     ctx.fillStyle = '#ff007f';
     ctx.textAlign = 'center';
@@ -2866,24 +3465,24 @@ function drawGameOver() {
     ctx.fillText('GAME OVER', w / 2, gameOverTitleY);
     ctx.shadowBlur = 0;
 
-    // Score panel
+    // Score panel (fluid sizing for both mobile portrait and PC)
     if (elapsed > 0.5) {
-        const panelW = w * 0.4;
-        const panelH = h * 0.28;
+        const panelW = Math.min(w * 0.88, 440);
+        const panelH = Math.min(h * 0.30, 195);
         const panelX = (w - panelW) / 2;
-        const panelY = h * 0.38;
+        const panelY = h * 0.30;
 
-        ctx.fillStyle = 'rgba(10,10,20,0.8)';
+        ctx.fillStyle = 'rgba(10,10,20,0.85)';
         ctx.fillRect(panelX, panelY, panelW, panelH);
         ctx.strokeStyle = '#f0a500';
         ctx.lineWidth = 2;
         ctx.strokeRect(panelX, panelY, panelW, panelH);
 
-        const scoreFontSize = clampFont(10, 1.5, 16);
+        const scoreFontSize = clampFont(9, 1.8, 15);
         ctx.font = `${scoreFontSize}px "Press Start 2P"`;
         ctx.fillStyle = '#fff';
         ctx.textAlign = 'center';
-        ctx.fillText(`SCORE: ${score.toString().padStart(6, '0')}`, w / 2, panelY + panelH * 0.3);
+        ctx.fillText(`SCORE: ${formatLbScore(score)}`, w / 2, panelY + panelH * 0.24);
 
         // High score (flashes amber if beaten)
         if (newHighScore) {
@@ -2892,20 +3491,42 @@ function drawGameOver() {
         } else {
             ctx.fillStyle = '#ffd700';
         }
-        ctx.fillText(`BEST: ${highScore.toString().padStart(6, '0')}`, w / 2, panelY + panelH * 0.55);
+        ctx.fillText(`BEST:  ${formatLbScore(highScore)}`, w / 2, panelY + panelH * 0.46);
 
-        if (newHighScore) {
-            ctx.font = `${clampFont(6, 0.8, 10)}px "Press Start 2P"`;
+        // Live Leaderboard Rank inside the Score Panel
+        const liveSt = window.LeaderboardService ? window.LeaderboardService.getMyStatus('all') : null;
+        const rankVal = (lastRunRankInfo && lastRunRankInfo.rank) || (liveSt && liveSt.rank) || null;
+        const totalVal = (lastRunRankInfo && lastRunRankInfo.total) || (liveSt && liveSt.total) || 0;
+        const rankFont = clampFont(8, 1.4, 12);
+        ctx.font = `${rankFont}px "Press Start 2P"`;
+        if (rankVal) {
+            ctx.fillStyle = rankVal <= 3 ? '#ffd700' : '#66fcf1';
+            ctx.fillText(`RANK: #${rankVal}${totalVal > 0 ? ` OF ${totalVal}` : ''}`, w / 2, panelY + panelH * 0.67);
+        } else if (score <= 0) {
+            ctx.fillStyle = '#aaa';
+            ctx.fillText('RANK: UNRANKED', w / 2, panelY + panelH * 0.67);
+        } else {
             ctx.fillStyle = '#66fcf1';
-            ctx.fillText('★ NEW HIGH SCORE! ★', w / 2, panelY + panelH * 0.75);
+            ctx.fillText('RANK: SYNCING...', w / 2, panelY + panelH * 0.67);
         }
 
-        // Buttons
-        const btnW = panelW * 0.42;
-        const btnH = h * 0.07;
-        const btnY = panelY + panelH + h * 0.03;
-        const restartBtnX = w / 2 - btnW - 10;
-        const homeBtnX = w / 2 + 10;
+        if (newHighScore) {
+            ctx.font = `${clampFont(6, 0.9, 9.5)}px "Press Start 2P"`;
+            ctx.fillStyle = '#66fcf1';
+            ctx.fillText('★ NEW HIGH SCORE! ★', w / 2, panelY + panelH * 0.85);
+        } else if (lastRunRankInfo && lastRunRankInfo.isTop5) {
+            ctx.font = `${clampFont(6, 0.9, 9.5)}px "Press Start 2P"`;
+            ctx.fillStyle = '#ffd700';
+            ctx.fillText('★ TOP 5 LEADERBOARD! ★', w / 2, panelY + panelH * 0.85);
+        }
+
+        // Buttons row (RESTART / HOME)
+        const btnGap = 14;
+        const btnW = (panelW - btnGap) / 2;
+        const btnH = Math.min(h * 0.068, 44);
+        const btnY = panelY + panelH + 14;
+        const restartBtnX = panelX;
+        const homeBtnX = panelX + btnW + btnGap;
 
         // Store button positions for click detection
         gameOverRestartBtn = { x: restartBtnX, y: btnY, w: btnW, h: btnH };
@@ -2913,12 +3534,12 @@ function drawGameOver() {
 
         // Restart button
         const rHover = isPointInRect(gameOverMouseX, gameOverMouseY, restartBtnX, btnY, btnW, btnH);
-        ctx.fillStyle = rHover ? '#66fcf1' : 'rgba(10,10,20,0.8)';
+        ctx.fillStyle = rHover ? '#66fcf1' : 'rgba(10,10,20,0.85)';
         ctx.fillRect(restartBtnX, btnY, btnW, btnH);
         ctx.strokeStyle = '#66fcf1';
         ctx.lineWidth = 2;
         ctx.strokeRect(restartBtnX, btnY, btnW, btnH);
-        ctx.font = `${clampFont(8, 1, 12)}px "Press Start 2P"`;
+        ctx.font = `${clampFont(8, 1.3, 12)}px "Press Start 2P"`;
         ctx.fillStyle = rHover ? '#0b0c10' : '#66fcf1';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -2926,7 +3547,7 @@ function drawGameOver() {
 
         // Home button
         const hHover = isPointInRect(gameOverMouseX, gameOverMouseY, homeBtnX, btnY, btnW, btnH);
-        ctx.fillStyle = hHover ? '#ff007f' : 'rgba(10,10,20,0.8)';
+        ctx.fillStyle = hHover ? '#ff007f' : 'rgba(10,10,20,0.85)';
         ctx.fillRect(homeBtnX, btnY, btnW, btnH);
         ctx.strokeStyle = '#ff007f';
         ctx.lineWidth = 2;
@@ -2934,25 +3555,44 @@ function drawGameOver() {
         ctx.fillStyle = hHover ? '#fff' : '#ff007f';
         ctx.fillText('HOME', homeBtnX + btnW / 2, btnY + btnH / 2);
 
+        // View Leaderboard button
+        const rankBtnH = Math.min(h * 0.06, 38);
+        const rankBtnY = btnY + btnH + 10;
+        gameOverRankBtn = { x: panelX, y: rankBtnY, w: panelW, h: rankBtnH };
+        const rkHover = isPointInRect(gameOverMouseX, gameOverMouseY, panelX, rankBtnY, panelW, rankBtnH);
+        ctx.fillStyle = rkHover ? '#f0a500' : 'rgba(44, 30, 19, 0.92)';
+        ctx.fillRect(panelX, rankBtnY, panelW, rankBtnH);
+        ctx.strokeStyle = '#f0a500';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(panelX, rankBtnY, panelW, rankBtnH);
+        const viewLbLabel = 'VIEW LEADERBOARD';
+        ctx.font = `${clampFont(7, 1.2, 11)}px "Press Start 2P"`;
+        const viewLbW = ctx.measureText(viewLbLabel).width;
+        drawTrophyIcon(w / 2 - viewLbW / 2 - 12, rankBtnY + rankBtnH / 2, 15);
+        ctx.fillStyle = rkHover ? '#1a120b' : '#ffd700';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(viewLbLabel, w / 2 + 10, rankBtnY + rankBtnH / 2 + 0.5);
+
         // Blink text
+        const blinkY = rankBtnY + rankBtnH + Math.min(26, h * 0.036);
         const blinkOn = Math.floor(elapsed / 0.4) % 2 === 0;
-        if (blinkOn) {
-            ctx.font = `${clampFont(7, 1, 10)}px "Press Start 2P"`;
+        if (blinkOn && blinkY + 12 < h) {
+            ctx.font = `${clampFont(6.5, 1, 10)}px "Press Start 2P"`;
             ctx.fillStyle = '#66fcf1';
             ctx.shadowBlur = 4;
             ctx.shadowColor = '#66fcf1';
-            ctx.fillText('Press SPACE to Restart', w / 2, btnY + btnH + h * 0.05);
+            ctx.fillText('Press SPACE to Restart', w / 2, blinkY);
             ctx.shadowBlur = 0;
         }
 
         // Improvement tip panel
-        if (elapsed > 1.2) {
+        const tipBoxW = Math.min(w * 0.90, 520);
+        const tipBoxH = Math.min(h * 0.068, 44);
+        const tipBoxX = (w - tipBoxW) / 2;
+        const tipBoxY = blinkY + Math.min(20, h * 0.03);
+        if (elapsed > 1.2 && tipBoxY + tipBoxH < h - 8) {
             const tipAlpha = Math.min(1, (elapsed - 1.2) / 0.5);
-            const tipBoxW = w * 0.5;
-            const tipBoxH = h * 0.07;
-            const tipBoxX = (w - tipBoxW) / 2;
-            const tipBoxY = btnY + btnH + h * 0.10;
-
             ctx.save();
             ctx.globalAlpha = tipAlpha;
             ctx.fillStyle = 'rgba(240, 165, 0, 0.08)';
@@ -2961,12 +3601,12 @@ function drawGameOver() {
             ctx.lineWidth = 1;
             ctx.strokeRect(tipBoxX, tipBoxY, tipBoxW, tipBoxH);
 
-            ctx.font = `${clampFont(6, 0.85, 10)}px "Press Start 2P"`;
+            ctx.font = `${clampFont(6, 0.85, 9.5)}px "Press Start 2P"`;
             ctx.fillStyle = '#f0a500';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.shadowBlur = 0;
-            ctx.fillText(IMPROVEMENT_TIPS[currentTipIndex], w / 2, tipBoxY + tipBoxH / 2);
+            ctx.fillText(fitTextToWidth(IMPROVEMENT_TIPS[currentTipIndex], tipBoxW - 18), w / 2, tipBoxY + tipBoxH / 2);
             ctx.restore();
         }
     }
@@ -2978,6 +3618,7 @@ function drawGameOver() {
 // ═══════════════════════════════════════════════════
 let gameOverRestartBtn = null;
 let gameOverHomeBtn = null;
+let gameOverRankBtn = null;
 
 function isPointInRect(px, py, rx, ry, rw, rh) {
     return px >= rx && px <= rx + rw && py >= ry && py <= ry + rh;
@@ -3033,12 +3674,17 @@ function togglePause() {
 // ═══════════════════════════════════════════════════
 // STATE TRANSITIONS
 // ═══════════════════════════════════════════════════
-function goToHome() {
+function goToHome(openLeaderboard) {
     currentState = STATES.HOME;
     homeTime = 0;
     homeFadeIn = 0;
     homeTransitioning = false;
     homeTransitionAlpha = 0;
+    shopOpen = false;
+    leaderboardOpen = Boolean(openLeaderboard);
+    gameOverRestartBtn = null;
+    gameOverHomeBtn = null;
+    gameOverRankBtn = null;
     homeParticles = [];
     // Pre-populate with 30 leaves so screen isn't empty at home screen start
     for (let i = 0; i < 30; i++) {
@@ -3186,15 +3832,114 @@ function handleShopClicks(mx, my) {
     return true;
 }
 
+// ─── Player Name HTML Modal Helpers ──────────────────────────────────────────
+function openNameModal() {
+    const modal = document.getElementById('nameModal');
+    const input = document.getElementById('playerNameInput');
+    const errEl = document.getElementById('nameModalError');
+    if (!modal || !input) return;
+    nameModalOpen = true;
+    input.value = window.LeaderboardService ? window.LeaderboardService.getPlayerName() : '';
+    if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+    }
+    modal.classList.remove('hidden');
+    setTimeout(() => {
+        input.focus();
+        input.select();
+    }, 30);
+}
+
+function closeNameModal() {
+    const modal = document.getElementById('nameModal');
+    const input = document.getElementById('playerNameInput');
+    if (input) input.blur();
+    if (modal) modal.classList.add('hidden');
+    nameModalOpen = false;
+}
+
+function initNameModalListeners() {
+    const saveBtn = document.getElementById('saveNameBtn');
+    const cancelBtn = document.getElementById('cancelNameBtn');
+    const input = document.getElementById('playerNameInput');
+    const errEl = document.getElementById('nameModalError');
+    if (!saveBtn || !cancelBtn || !input) return;
+
+    const commitName = () => {
+        const clean = window.LeaderboardService
+            ? window.LeaderboardService.sanitizeName(input.value)
+            : input.value.trim().toUpperCase().slice(0, 12);
+        if (!clean) {
+            if (errEl) {
+                errEl.textContent = 'Use 1-12 letters or numbers';
+                errEl.classList.remove('hidden');
+            }
+            return;
+        }
+        if (window.LeaderboardService) {
+            window.LeaderboardService.updateName(clean);
+        }
+        playCollectSound();
+        closeNameModal();
+    };
+
+    saveBtn.addEventListener('click', commitName);
+    cancelBtn.addEventListener('click', () => {
+        closeNameModal();
+    });
+    input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.code === 'Enter') {
+            e.preventDefault();
+            commitName();
+        } else if (e.code === 'Escape') {
+            e.preventDefault();
+            closeNameModal();
+        }
+    });
+}
+
+function handleLeaderboardClicks(mx, my) {
+    if (isPointInRect(mx, my, leaderboardCloseBtn.x, leaderboardCloseBtn.y, leaderboardCloseBtn.w, leaderboardCloseBtn.h)) {
+        leaderboardOpen = false;
+        playCollectSound();
+        return true;
+    }
+    if (isPointInRect(mx, my, leaderboardTabAllBtn.x, leaderboardTabAllBtn.y, leaderboardTabAllBtn.w, leaderboardTabAllBtn.h)) {
+        leaderboardTab = 'all';
+        playJumpSound(false);
+        return true;
+    }
+    if (isPointInRect(mx, my, leaderboardTabTodayBtn.x, leaderboardTabTodayBtn.y, leaderboardTabTodayBtn.w, leaderboardTabTodayBtn.h)) {
+        leaderboardTab = 'today';
+        playJumpSound(false);
+        return true;
+    }
+    if (isPointInRect(mx, my, leaderboardEditNameBtn.x, leaderboardEditNameBtn.y, leaderboardEditNameBtn.w, leaderboardEditNameBtn.h)) {
+        openNameModal();
+        return true;
+    }
+    return true;
+}
+
 // Keyboard
 window.addEventListener('keydown', (e) => {
+    if (nameModalOpen) return;
     if (e.code === 'Space' || e.code === 'ArrowUp') {
         e.preventDefault();
+        if (currentState === STATES.HOME && (shopOpen || leaderboardOpen)) return;
         handleActionInput(e);
     } else if (e.code === 'KeyP' || e.code === 'Escape') {
         if (currentState === STATES.PLAYING) {
             e.preventDefault();
             togglePause();
+        } else if (currentState === STATES.HOME && leaderboardOpen && e.code === 'Escape') {
+            e.preventDefault();
+            leaderboardOpen = false;
+        } else if (currentState === STATES.HOME && shopOpen && e.code === 'Escape') {
+            e.preventDefault();
+            shopOpen = false;
         }
     }
 });
@@ -3207,6 +3952,7 @@ canvas.addEventListener('mousemove', (e) => {
 
 // Canvas click
 canvas.addEventListener('mousedown', (e) => {
+    if (nameModalOpen) return;
     e.preventDefault();
     const mx = e.clientX;
     const my = e.clientY;
@@ -3221,10 +3967,23 @@ canvas.addEventListener('mousedown', (e) => {
             goToHome();
             return;
         }
+        if (gameOverRankBtn && isPointInRect(mx, my, gameOverRankBtn.x, gameOverRankBtn.y, gameOverRankBtn.w, gameOverRankBtn.h)) {
+            goToHome(true);
+            playCollectSound();
+            return;
+        }
         handleActionInput(e);
     } else if (currentState === STATES.HOME) {
-        if (shopOpen) {
+        if (leaderboardOpen) {
+            handleLeaderboardClicks(mx, my);
+        } else if (shopOpen) {
             handleShopClicks(mx, my);
+        } else if (leaderboardBtn && isPointInRect(mx, my, leaderboardBtn.x, leaderboardBtn.y, leaderboardBtn.w, leaderboardBtn.h)) {
+            leaderboardOpen = true;
+            playCollectSound();
+        } else if (miniBoardRect && isPointInRect(mx, my, miniBoardRect.x, miniBoardRect.y, miniBoardRect.w, miniBoardRect.h)) {
+            leaderboardOpen = true;
+            playCollectSound();
         } else if (shopBtn && isPointInRect(mx, my, shopBtn.x, shopBtn.y, shopBtn.w, shopBtn.h)) {
             shopOpen = true;
             playCollectSound();
@@ -3247,6 +4006,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 canvas.addEventListener('touchstart', (e) => {
+    if (nameModalOpen) return;
     e.preventDefault();
     const touch = e.touches[0];
     const mx = touch.clientX;
@@ -3264,10 +4024,23 @@ canvas.addEventListener('touchstart', (e) => {
             goToHome();
             return;
         }
+        if (gameOverRankBtn && isPointInRect(mx, my, gameOverRankBtn.x, gameOverRankBtn.y, gameOverRankBtn.w, gameOverRankBtn.h)) {
+            goToHome(true);
+            playCollectSound();
+            return;
+        }
         handleActionInput(e);
     } else if (currentState === STATES.HOME) {
-        if (shopOpen) {
+        if (leaderboardOpen) {
+            handleLeaderboardClicks(mx, my);
+        } else if (shopOpen) {
             handleShopClicks(mx, my);
+        } else if (leaderboardBtn && isPointInRect(mx, my, leaderboardBtn.x, leaderboardBtn.y, leaderboardBtn.w, leaderboardBtn.h)) {
+            leaderboardOpen = true;
+            playCollectSound();
+        } else if (miniBoardRect && isPointInRect(mx, my, miniBoardRect.x, miniBoardRect.y, miniBoardRect.w, miniBoardRect.h)) {
+            leaderboardOpen = true;
+            playCollectSound();
         } else if (shopBtn && isPointInRect(mx, my, shopBtn.x, shopBtn.y, shopBtn.w, shopBtn.h)) {
             shopOpen = true;
             playCollectSound();
@@ -3292,4 +4065,10 @@ canvas.addEventListener('touchstart', (e) => {
 // ═══════════════════════════════════════════════════
 // BOOT
 // ═══════════════════════════════════════════════════
+initNameModalListeners();
+if (window.LeaderboardService) {
+    window.LeaderboardService.init(() => {
+        // Canvas redraws via requestAnimationFrame, so pushed updates appear on the next frame.
+    });
+}
 requestAnimationFrame(gameLoop);

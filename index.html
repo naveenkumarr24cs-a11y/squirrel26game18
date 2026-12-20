@@ -17,8 +17,24 @@
     </main>
 
     <!-- Hidden HTML5 Audio Element for Background Music -->
-    <audio id="bgMusic" src="Assets/music.ogg" loop></audio>
+    <audio id="bgMusic" src="assets/music.ogg" loop></audio>
 
+    <!-- Retro Player Name Modal (for native PC/Mobile keyboard input) -->
+    <div id="nameModal" class="name-modal hidden" role="dialog" aria-modal="true" aria-labelledby="nameModalTitle">
+        <div class="name-modal-box">
+            <h2 id="nameModalTitle">PLAYER NAME</h2>
+            <p class="name-modal-sub">Shown on the live leaderboard</p>
+            <input id="playerNameInput" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" placeholder="YOUR NAME" />
+            <p id="nameModalError" class="name-modal-error hidden"></p>
+            <div class="name-modal-actions">
+                <button id="saveNameBtn" type="button" class="btn-save">SAVE</button>
+                <button id="cancelNameBtn" type="button" class="btn-cancel">CANCEL</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Real-Time Leaderboard Service (Firebase RTDB + localStorage fallback) -->
+    <script src="leaderboard.js"></script>
     <!-- Game Engine Entrypoint -->
     <script src="game.js"></script>
 </body>

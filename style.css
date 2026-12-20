@@ -35,3 +35,108 @@ html, body {
     image-rendering: -moz-crisp-edges;
     image-rendering: -webkit-crisp-edges;
 }
+
+/* ─── Retro Player Name Modal Overlay ───────────────────────────── */
+.hidden {
+    display: none !important;
+}
+
+.name-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(10, 10, 20, 0.86);
+    font-family: 'Press Start 2P', monospace;
+}
+
+.name-modal-box {
+    width: min(92vw, 390px);
+    padding: 24px 20px 20px;
+    background: #2c1e13;
+    border: 4px solid #f0a500;
+    box-shadow: 0 0 0 2px #1a120b, 0 12px 32px rgba(0, 0, 0, 0.75);
+    text-align: center;
+}
+
+.name-modal-box h2 {
+    color: #f0a500;
+    font-size: clamp(12px, 3.6vw, 17px);
+    margin-bottom: 10px;
+    letter-spacing: 1px;
+}
+
+.name-modal-sub {
+    color: #f5e6c8;
+    font-size: clamp(7px, 2.2vw, 9px);
+    line-height: 1.5;
+    margin-bottom: 18px;
+    opacity: 0.9;
+}
+
+#playerNameInput {
+    width: 100%;
+    padding: 12px 10px;
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(11px, 3.2vw, 14px);
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #66fcf1;
+    background: #1a120b;
+    border: 2px solid #f0a500;
+    outline: none;
+}
+
+#playerNameInput:focus {
+    border-color: #66fcf1;
+    box-shadow: 0 0 10px rgba(102, 252, 241, 0.45);
+}
+
+.name-modal-error {
+    margin-top: 8px;
+    font-size: 8px;
+    color: #ff4060;
+    line-height: 1.4;
+}
+
+.name-modal-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 18px;
+}
+
+.name-modal-actions button {
+    flex: 1;
+    padding: 12px 8px;
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(9px, 2.6vw, 11px);
+    border: 2px solid #fff;
+    cursor: pointer;
+    transition: transform 0.08s ease, filter 0.1s ease;
+}
+
+.name-modal-actions button:active {
+    transform: translateY(1px);
+}
+
+.name-modal-actions .btn-save {
+    background: #7ec850;
+    color: #14220a;
+}
+
+.name-modal-actions .btn-save:hover {
+    filter: brightness(1.08);
+}
+
+.name-modal-actions .btn-cancel {
+    background: #ff4060;
+    color: #fff;
+}
+
+.name-modal-actions .btn-cancel:hover {
+    filter: brightness(1.08);
+}
