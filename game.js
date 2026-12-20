@@ -1399,10 +1399,12 @@ function drawGroundTiles() {
     ctx.imageSmoothingEnabled = false;
     const tileW = 16, tileH = 16;
     const upscaledSize = tileW * (DYNAMIC_SCALE / 3);
+    if (upscaledSize <= 0) return;
+    const startX = ((groundScrollX % upscaledSize) + upscaledSize) % upscaledSize - upscaledSize;
     const numTiles = Math.ceil(canvas.width / upscaledSize) + 2;
 
     for (let i = 0; i < numTiles; i++) {
-        const dx = groundScrollX + (i * upscaledSize);
+        const dx = startX + (i * upscaledSize);
         ctx.drawImage(assets.tileset, 384, 96, tileW, tileH, dx, GROUND_Y, upscaledSize, upscaledSize);
         ctx.drawImage(assets.tileset, 384, 112, tileW, tileH, dx, GROUND_Y + upscaledSize, upscaledSize, upscaledSize);
         // Fill remaining below
@@ -1623,7 +1625,9 @@ function update(now) {
 
         const tileSize = 16 * (DYNAMIC_SCALE / 3);
         groundScrollX -= gameSpeed;
-        if (groundScrollX <= -tileSize) groundScrollX += tileSize;
+        if (tileSize > 0) {
+            while (groundScrollX <= -tileSize) groundScrollX += tileSize;
+        }
 
         handleSpawns(now);
         // Spawn gameplay leaves — dense at start, then occasional
@@ -1799,7 +1803,9 @@ function update(now) {
         if (bgX3 <= -canvas.width) bgX3 += canvas.width;
         const tileSize = 16 * (DYNAMIC_SCALE / 3);
         groundScrollX -= 3.0;
-        if (groundScrollX <= -tileSize) groundScrollX += tileSize;
+        if (tileSize > 0) {
+            while (groundScrollX <= -tileSize) groundScrollX += tileSize;
+        }
 
         // Particles
         // Spawn 3 leaves every 12 frames for a dense cinematic rainfall
@@ -2001,7 +2007,9 @@ function update(now) {
         if (bgX3 <= -canvas.width) bgX3 += canvas.width;
         const tileSize = 16 * (DYNAMIC_SCALE / 3);
         groundScrollX -= 12.0;
-        if (groundScrollX <= -tileSize) groundScrollX += tileSize;
+        if (tileSize > 0) {
+            while (groundScrollX <= -tileSize) groundScrollX += tileSize;
+        }
 
         // Scene 3: Player runs in (synced with drawIntro 9.0s – 14.5s)
         if (elapsed >= 9.0 && elapsed < 12.0) {
